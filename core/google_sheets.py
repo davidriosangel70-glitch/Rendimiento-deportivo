@@ -77,6 +77,15 @@ def listar_pestanas(archivo_id):
 
 
 @st.cache_data(ttl=60, show_spinner=False)
+def leer_celdas(archivo_id, nombre_pestana):
+    _, sheets = conectar_google()
+    rango = "'" + nombre_pestana.replace("'", "''") + "'"
+    return sheets.spreadsheets().values().get(
+        spreadsheetId=archivo_id, range=rango,
+        valueRenderOption="FORMATTED_VALUE",
+    ).execute().get("values", [])
+
+@st.cache_data(ttl=60, show_spinner=False)
 def leer_pestana(archivo_id, nombre_pestana):
     _, sheets = conectar_google()
 
