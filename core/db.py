@@ -1,13 +1,14 @@
 import sqlite3
+import os
 from pathlib import Path
 import pandas as pd
 
-DB = Path(__file__).resolve().parents[1] / 'data' / 'rendimiento.sqlite3'
+DB = Path(os.environ.get('SPORTLAB_DB_PATH', str(Path(__file__).resolve().parents[1] / 'data' / 'rendimiento.sqlite3'))).expanduser()
 KINDS = ['Salto','VBT','CMJ cargado','Monitoreo VBT','Movilidad','Dinamometría']
 
 def connect():
-    DB.parent.mkdir(exist_ok=True)
-    c=sqlite3.connect(DB);c.row_factory=sqlite3.Row;c.execute('PRAGMA foreign_keys=ON');return c
+    DB.parent.mkdir(parents=True, exist_ok=True)
+    c=sqlite3.connect(DB, timeout=30);c.row_factory=sqlite3.Row;c.execute('PRAGMA foreign_keys=ON');return c
 
 def init():
     with connect() as c:
