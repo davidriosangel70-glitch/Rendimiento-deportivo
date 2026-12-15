@@ -10,6 +10,7 @@ from core.google_sheets import listar_archivos, listar_pestanas, leer_pestana, l
 from core.ai_page import render_ai
 from core.backup import export_backup, restore_backup
 from core.access import require_access
+from core.longitudinal import daily_series, external_power, paired_asymmetry
 from core.sport_metrics import descriptive, jump_metrics, estimate_1rm
 
 st.set_page_config(page_title='Rendimiento Deportivo',page_icon='🏋️',layout='wide')
@@ -344,6 +345,26 @@ elif page=='Análisis avanzado':
         st.subheader('Estadística descriptiva por carga y unidad')
         st.dataframe(descriptive(df),hide_index=True)
         st.caption('El CV describe dispersión de las mediciones disponibles, no necesariamente fiabilidad test-retest.')
+        st.subheader('Evolución longitudinal')
+        series=daily_series(df)
+        if not series.empty:
+            series['Serie']=series.protocol.astype(str)+' | '+series.unit.astype(str)+' | '+series.kind.astype(str)+' | '+series.load_kg.fillna('Sin carga registrada').astype(str)
+            selected=st.selectbox('Serie longitudinal',series.Serie.unique())
+            trend=series[series.Serie==selected]
+            st.plotly_chart(px.line(trend,x='date',y=['mean','rolling_3'],markers=True),use_container_width=True)
+            st.dataframe(trend[['date','mean','count','change_pct','rolling_3']],hide_index=True)
+            st.download_button('Exportar evolución CSV',trend.to_csv(index=False).encode('utf-8-sig'),'evolucion.csv','text/csv')
+        st.subheader('Potencia externa aproximada VBT')
+        power=external_power(df)
+        if not power.empty:
+            st.dataframe(power[['date','protocol','load_kg','value','force_proxy_N','power_proxy_W']],hide_index=True)
+        st.caption('Aproximación m·g·v de la carga externa: no incluye aceleración ni masa corporal y no equivale a potencia muscular medida.')
+        st.subheader('Asimetría bilateral')
+        left=st.number_input('Izquierda (misma unidad)',min_value=0.0,key='asym_left')
+        right=st.number_input('Derecha (misma unidad)',min_value=0.0,key='asym_right')
+        asym=paired_asymmetry(left,right)
+        if asym: st.metric('Asimetría',f"{asym['percent']:.1f}%",asym['higher'],delta_color='off')
+        st.caption('Comparar la misma prueba y condiciones. No constituye diagnóstico de lesión.')
         st.subheader('Indicadores de salto')
         jm=jump_metrics(df)
         if jm.empty: st.info('No hay combinaciones válidas para EUR, ABK o RSI.')
