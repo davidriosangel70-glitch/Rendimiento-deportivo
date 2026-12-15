@@ -26,3 +26,6 @@ El servidor debe aceptar /api/chat y autenticar el token Bearer. No es una clave
 En Google Sheets selecciona archivo, pestaña y deportista. Analiza y revisa todas las propuestas antes de guardar. La IA puede equivocarse en fechas, unidades y contexto. La deduplicación IA usa coordenadas por pestaña y no detecta equivalencias con el importador convencional ni cambios de posición de filas. SQLite en Streamlit Cloud no garantiza persistencia. Respalda los datos antes de migrar.
 
 Pruebas: `python -m pytest -q`.
+
+## Acceso y respaldo
+Antes de desplegar, agrega al nivel raíz de Secrets (antes de las secciones TOML) `app_password = "CONTRASEÑA_PRIVADA_DE_AL_MENOS_16_CARACTERES"`. Usa una contraseña aleatoria y no la publiques. El acceso compartido es una protección básica, no un sistema de cuentas individuales. Descarga respaldos privados desde Copias de seguridad. La restauración solo admite una base vacía. No es almacenamiento persistente automático.
