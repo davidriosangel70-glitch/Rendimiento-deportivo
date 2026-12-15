@@ -9,3 +9,4 @@ gspread
 google-auth
 google-api-python-client
 scipy>=1.11,<2
+pypdf>=5,<7
