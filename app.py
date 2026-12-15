@@ -15,12 +15,12 @@ from core.training import record_session, weekly_load
 from core.longitudinal import daily_series, external_power, paired_asymmetry
 from core.sport_metrics import descriptive, jump_metrics, estimate_1rm
 
-st.set_page_config(page_title='Rendimiento Deportivo',page_icon='🏋️',layout='wide')
+st.set_page_config(page_title='SportLab V2',page_icon='🏋️',layout='wide')
 require_access()
 db.init()
 st.markdown('''<style>.block-container{padding-top:1.5rem}div[data-testid="stMetric"]{background:#14283e;color:white;border-radius:12px;padding:14px}div[data-testid="stMetric"] label{color:#cbd5e1}</style>''',unsafe_allow_html=True)
-st.title('🏋️ Plataforma de Rendimiento Deportivo')
-st.caption('Evaluación, monitorización y análisis longitudinal | Versión 1.0')
+st.title('🏋️ SportLab V2')
+st.caption('Evaluación, monitorización y análisis longitudinal | Versión 2.0')
 page = st.sidebar.radio(
     'Navegación',
     [
@@ -220,9 +220,11 @@ if page == 'Google Sheets':
                                 "actuales del importador."
                             )
 
-    except Exception as error:
-        st.error("Error al procesar Google Sheets.")
-        st.exception(error)
+    except KeyError:
+        st.warning('Google Drive todavía no está configurado. Añade gcp_service_account y google_drive.folder_id en Settings → Secrets de Streamlit.')
+        st.info('Mientras tanto puedes utilizar Importar Excel o Registrar evaluación.')
+    except Exception:
+        st.error('No se pudo conectar con Google Sheets. Revisa las credenciales, las API habilitadas y los permisos de la carpeta.')
 
 def choose_athlete(key='athlete'):
     if a.empty:st.info('Primero crea un deportista en Gestionar deportistas.');st.stop()
