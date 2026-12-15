@@ -10,6 +10,7 @@ from core.google_sheets import listar_archivos, listar_pestanas, leer_pestana, l
 from core.ai_page import render_ai
 from core.backup import export_backup, restore_backup
 from core.access import require_access
+from core.reliability import reliability
 from core.training import record_session, weekly_load
 from core.longitudinal import daily_series, external_power, paired_asymmetry
 from core.sport_metrics import descriptive, jump_metrics, estimate_1rm
@@ -32,7 +33,8 @@ page = st.sidebar.radio(
         'Gestionar deportistas',
         'Copias de seguridad',
         'Análisis avanzado',
-        'Entrenamiento y recuperación'
+        'Entrenamiento y recuperación',
+        'Fiabilidad estadística'
     ]
 )
 a=db.athletes()
@@ -336,6 +338,25 @@ elif page=='Panel del deportista':
             st.dataframe(valid[['date','load_kg','value','expected_velocity','Diferencia %']],hide_index=True)
     st.subheader('Interpretación');st.write(interpretation(df))
     st.download_button('📄 Descargar informe PDF',data=create_pdf(person['name'],person['club'],df),file_name=f'informe_deportista_{aid}.pdf',mime='application/pdf')
+
+elif page=='Fiabilidad estadística':
+    st.header('Fiabilidad test-retest')
+    st.caption('Introduce pares de la misma prueba, unidad y condiciones. Cada fila corresponde a un deportista distinto.')
+    pairs=st.data_editor(pd.DataFrame({'Deportista':['','',''],'Test':[None]*3,'Retest':[None]*3}),num_rows='dynamic',hide_index=True,column_config={'Test':st.column_config.NumberColumn(),'Retest':st.column_config.NumberColumn()})
+    if st.button('Calcular fiabilidad'):
+        try:
+            pairs=pairs.dropna(subset=['Test','Retest'])
+            names=pairs.Deportista.astype(str).str.strip().str.casefold()
+            if names.eq('').any() or names.duplicated().any(): raise ValueError('Identifica cada deportista una sola vez.')
+            r=reliability(pairs.Test,pairs.Retest)
+            st.dataframe(pd.DataFrame([r]),hide_index=True)
+            pairs['Media']=(pairs.Test+pairs.Retest)/2
+            pairs['Diferencia']=pairs.Retest-pairs.Test
+            fig=px.scatter(pairs,x='Media',y='Diferencia',title='Bland-Altman')
+            for v in [r['bias'],r['loa_low'],r['loa_high']]: fig.add_hline(y=v,line_dash='dash')
+            st.plotly_chart(fig,use_container_width=True)
+            st.caption('ICC(A,1): acuerdo absoluto, modelo de dos vías, medición individual. El test t pareado y su IC suponen diferencias aproximadamente normales. MDC95 supone error estable e independiente. Tres pares son un mínimo computacional, no una muestra suficiente para conclusiones robustas.')
+        except (ValueError,TypeError) as e: st.error(str(e))
 
 elif page=='Entrenamiento y recuperación':
     aid,person=choose_athlete()
