@@ -6,9 +6,17 @@ from core import db
 from core.analysis import regression,summary,interpretation
 from core.importer import extract,save_rows
 from core.report import create_pdf
-from core.google_sheets import listar_archivos, listar_pestanas, leer_pestana
+from core.google_sheets import listar_archivos, listar_pestanas, leer_pestana, leer_celdas
+from core.ai_page import render_ai
+from core.backup import export_backup, restore_backup
+from core.access import require_access
+from core.reliability import reliability
+from core.training import record_session, weekly_load
+from core.longitudinal import daily_series, external_power, paired_asymmetry
+from core.sport_metrics import descriptive, jump_metrics, estimate_1rm
 
 st.set_page_config(page_title='Rendimiento Deportivo',page_icon='🏋️',layout='wide')
+require_access()
 db.init()
 st.markdown('''<style>.block-container{padding-top:1.5rem}div[data-testid="stMetric"]{background:#14283e;color:white;border-radius:12px;padding:14px}div[data-testid="stMetric"] label{color:#cbd5e1}</style>''',unsafe_allow_html=True)
 st.title('🏋️ Plataforma de Rendimiento Deportivo')
@@ -22,7 +30,11 @@ page = st.sidebar.radio(
         'Registrar evaluación',
         'Editar evaluaciones',
         'Comparar deportistas',
-        'Gestionar deportistas'
+        'Gestionar deportistas',
+        'Copias de seguridad',
+        'Análisis avanzado',
+        'Entrenamiento y recuperación',
+        'Fiabilidad estadística'
     ]
 )
 a=db.athletes()
@@ -40,6 +52,8 @@ if page == 'Google Sheets':
         listar_archivos.clear()
         listar_pestanas.clear()
         leer_pestana.clear()
+        leer_celdas.clear()
+        st.session_state.pop('ai_preview', None)
         st.session_state.pop("google_import", None)
         st.rerun()
 
@@ -101,6 +115,8 @@ if page == 'Google Sheets':
                         format_func=lambda x: atletas[x],
                         key="google_athlete"
                     )
+
+                    render_ai(archivo_id, pestana, aid)
 
                     st.info(
                         "Se revisarán todas las pestañas "
@@ -214,7 +230,20 @@ def choose_athlete(key='athlete'):
     selected=st.selectbox('Deportista',list(labels),format_func=lambda x:labels[x],key=key)
     return selected,a[a.id==selected].iloc[0]
 
-if page=='Gestionar deportistas':
+if page=='Copias de seguridad':
+    st.header('Copias de seguridad')
+    st.warning('El respaldo contiene datos personales. Guárdalo en un lugar privado. Streamlit Cloud puede perder archivos locales.')
+    st.download_button('Descargar respaldo completo', export_backup(), file_name='rendimiento-respaldo.json', mime='application/json')
+    uploaded=st.file_uploader('Restaurar respaldo en una base vacía',type=['json'])
+    confirmed=st.checkbox('Confirmo que este respaldo pertenece a mi organización.')
+    if st.button('Restaurar respaldo',disabled=not (uploaded and confirmed)):
+        try:
+            n,m=restore_backup(uploaded.getvalue())
+            st.success(f'Restaurados {n} deportistas y {m} mediciones.')
+        except Exception:
+            st.error('No se restauró el respaldo. Comprueba que sea válido y que la base esté vacía.')
+
+elif page=='Gestionar deportistas':
     st.subheader('Crear perfil')
     with st.form('new_athlete'):
         name=st.text_input('Nombre *');club=st.text_input('Club',value='Independiente');sport=st.text_input('Deporte / disciplina');objective=st.text_area('Objetivo principal')
@@ -309,6 +338,100 @@ elif page=='Panel del deportista':
             st.dataframe(valid[['date','load_kg','value','expected_velocity','Diferencia %']],hide_index=True)
     st.subheader('Interpretación');st.write(interpretation(df))
     st.download_button('📄 Descargar informe PDF',data=create_pdf(person['name'],person['club'],df),file_name=f'informe_deportista_{aid}.pdf',mime='application/pdf')
+
+elif page=='Fiabilidad estadística':
+    st.header('Fiabilidad test-retest')
+    st.caption('Introduce pares de la misma prueba, unidad y condiciones. Cada fila corresponde a un deportista distinto.')
+    pairs=st.data_editor(pd.DataFrame({'Deportista':['','',''],'Test':[None]*3,'Retest':[None]*3}),num_rows='dynamic',hide_index=True,column_config={'Test':st.column_config.NumberColumn(),'Retest':st.column_config.NumberColumn()})
+    if st.button('Calcular fiabilidad'):
+        try:
+            pairs=pairs.dropna(subset=['Test','Retest'])
+            names=pairs.Deportista.astype(str).str.strip().str.casefold()
+            if names.eq('').any() or names.duplicated().any(): raise ValueError('Identifica cada deportista una sola vez.')
+            r=reliability(pairs.Test,pairs.Retest)
+            st.dataframe(pd.DataFrame([r]),hide_index=True)
+            pairs['Media']=(pairs.Test+pairs.Retest)/2
+            pairs['Diferencia']=pairs.Retest-pairs.Test
+            fig=px.scatter(pairs,x='Media',y='Diferencia',title='Bland-Altman')
+            for v in [r['bias'],r['loa_low'],r['loa_high']]: fig.add_hline(y=v,line_dash='dash')
+            st.plotly_chart(fig,use_container_width=True)
+            st.caption('ICC(A,1): acuerdo absoluto, modelo de dos vías, medición individual. El test t pareado y su IC suponen diferencias aproximadamente normales. MDC95 supone error estable e independiente. Tres pares son un mínimo computacional, no una muestra suficiente para conclusiones robustas.')
+        except (ValueError,TypeError) as e: st.error(str(e))
+
+elif page=='Entrenamiento y recuperación':
+    aid,person=choose_athlete()
+    st.header('Entrenamiento y recuperación')
+    with st.form('training_session'):
+        day=st.date_input('Fecha')
+        duration=st.number_input('Duración (min)',min_value=1,max_value=1440,value=60)
+        rpe=st.slider('Esfuerzo percibido (0-10)',0,10,5)
+        track=st.checkbox('Registrar también recuperación')
+        sleep=st.number_input('Sueño (horas)',min_value=0.0,max_value=24.0,value=8.0)
+        fatigue=st.slider('Fatiga percibida (0-10)',0,10,0)
+        if st.form_submit_button('Guardar sesión'):
+            try:
+                record_session(aid,day,duration,rpe,sleep if track else None,fatigue if track else None)
+                st.success('Sesión registrada.')
+            except ValueError as e: st.error(str(e))
+    df=db.measurements(aid)
+    weekly=weekly_load(df)
+    if not weekly.empty:
+        st.plotly_chart(px.bar(weekly,x='Semana',y='Carga registrada UA'),use_container_width=True)
+        st.dataframe(weekly,hide_index=True)
+    st.caption('Carga interna sRPE = minutos × esfuerzo percibido. Las semanas reflejan solo sesiones registradas, no ausencia de entrenamiento ni riesgo de lesión.')
+    recovery=df[df.kind=='Recuperación']
+    for protocol,g in recovery.groupby('protocol'):
+        st.plotly_chart(px.line(g.sort_values('date'),x='date',y='value',markers=True,title=protocol),use_container_width=True)
+
+elif page=='Análisis avanzado':
+    aid,person=choose_athlete()
+    df=db.measurements(aid)
+    st.header('Análisis avanzado')
+    if df.empty:
+        st.info('Registra evaluaciones primero.')
+    else:
+        st.subheader('Estadística descriptiva por carga y unidad')
+        st.dataframe(descriptive(df),hide_index=True)
+        st.caption('El CV describe dispersión de las mediciones disponibles, no necesariamente fiabilidad test-retest.')
+        st.subheader('Evolución longitudinal')
+        series=daily_series(df)
+        if not series.empty:
+            series['Serie']=series.protocol.astype(str)+' | '+series.unit.astype(str)+' | '+series.kind.astype(str)+' | '+series.load_kg.fillna('Sin carga registrada').astype(str)
+            selected=st.selectbox('Serie longitudinal',series.Serie.unique())
+            trend=series[series.Serie==selected]
+            st.plotly_chart(px.line(trend,x='date',y=['mean','rolling_3'],markers=True),use_container_width=True)
+            st.dataframe(trend[['date','mean','count','change_pct','rolling_3']],hide_index=True)
+            st.download_button('Exportar evolución CSV',trend.to_csv(index=False).encode('utf-8-sig'),'evolucion.csv','text/csv')
+        st.subheader('Potencia externa aproximada VBT')
+        power=external_power(df)
+        if not power.empty:
+            st.dataframe(power[['date','protocol','load_kg','value','force_proxy_N','power_proxy_W']],hide_index=True)
+        st.caption('Aproximación m·g·v de la carga externa: no incluye aceleración ni masa corporal y no equivale a potencia muscular medida.')
+        st.subheader('Asimetría bilateral')
+        left=st.number_input('Izquierda (misma unidad)',min_value=0.0,key='asym_left')
+        right=st.number_input('Derecha (misma unidad)',min_value=0.0,key='asym_right')
+        asym=paired_asymmetry(left,right)
+        if asym: st.metric('Asimetría',f"{asym['percent']:.1f}%",asym['higher'],delta_color='off')
+        st.caption('Comparar la misma prueba y condiciones. No constituye diagnóstico de lesión.')
+        st.subheader('Indicadores de salto')
+        jm=jump_metrics(df)
+        if jm.empty: st.info('No hay combinaciones válidas para EUR, ABK o RSI.')
+        else: st.dataframe(jm,hide_index=True)
+        st.caption('EUR usa medias CMJ/SJ del mismo día; RSI DJ = altura en metros / contacto en segundos. Verifica condiciones comparables.')
+        st.subheader('Estimación carga-velocidad')
+        vbt=df[(df.kind=='VBT') & (df.unit=='m/s')]
+        if not vbt.empty:
+            exercise=st.selectbox('Ejercicio',sorted(vbt.protocol.unique()))
+            vbt=vbt[vbt.protocol==exercise]
+            day=st.selectbox('Sesión',sorted(vbt.date.unique(),reverse=True))
+            target=st.number_input('Velocidad mínima individual validada (m/s)',min_value=0.0,value=0.0,step=0.01)
+            fit=estimate_1rm(vbt[vbt.date==day],target)
+            if fit:
+                st.metric('1RM estimada (kg)',f"{fit['estimate_kg']:.1f}")
+                st.write(f"R²: {fit['r2']:.3f} · cargas distintas: {fit['n']}")
+                if fit['extrapolated']: st.warning('Estimación fuera del rango de cargas medido.')
+            else: st.info('Introduce una velocidad mínima validada y al menos tres cargas distintas con pendiente negativa.')
+            st.caption('Estimación descriptiva; no usar como prescripción de carga máxima sin validación individual.')
 
 elif page=='Comparar deportistas':
     df=db.measurements()

@@ -1,0 +1,11 @@
+services:
+  sportlab:
+    build: .
+    ports:
+      - "127.0.0.1:8501:8501"
+    volumes:
+      - sportlab_data:/data
+      - ./.streamlit/secrets.toml:/app/.streamlit/secrets.toml:ro
+    restart: unless-stopped
+volumes:
+  sportlab_data:
