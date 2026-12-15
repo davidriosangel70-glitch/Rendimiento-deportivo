@@ -3,6 +3,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 from core import db
+from core.universal import render_universal
 from core.analysis import regression,summary,interpretation
 from core.importer import extract,save_rows
 from core.report import create_pdf
@@ -26,6 +27,7 @@ page = st.sidebar.radio(
     [
         'Panel del deportista',
         'Importar Excel',
+        'Importación universal',
         'Google Sheets',
         'Registrar evaluación',
         'Editar evaluaciones',
@@ -232,7 +234,10 @@ def choose_athlete(key='athlete'):
     selected=st.selectbox('Deportista',list(labels),format_func=lambda x:labels[x],key=key)
     return selected,a[a.id==selected].iloc[0]
 
-if page=='Copias de seguridad':
+if page=='Importación universal':
+    render_universal()
+
+elif page=='Copias de seguridad':
     st.header('Copias de seguridad')
     st.warning('El respaldo contiene datos personales. Guárdalo en un lugar privado. Streamlit Cloud puede perder archivos locales.')
     st.download_button('Descargar respaldo completo', export_backup(), file_name='rendimiento-respaldo.json', mime='application/json')
