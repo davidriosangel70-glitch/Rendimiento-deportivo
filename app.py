@@ -8,8 +8,11 @@ from core.importer import extract,save_rows
 from core.report import create_pdf
 from core.google_sheets import listar_archivos, listar_pestanas, leer_pestana, leer_celdas
 from core.ai_page import render_ai
+from core.backup import export_backup, restore_backup
+from core.access import require_access
 
 st.set_page_config(page_title='Rendimiento Deportivo',page_icon='🏋️',layout='wide')
+require_access()
 db.init()
 st.markdown('''<style>.block-container{padding-top:1.5rem}div[data-testid="stMetric"]{background:#14283e;color:white;border-radius:12px;padding:14px}div[data-testid="stMetric"] label{color:#cbd5e1}</style>''',unsafe_allow_html=True)
 st.title('🏋️ Plataforma de Rendimiento Deportivo')
@@ -23,7 +26,8 @@ page = st.sidebar.radio(
         'Registrar evaluación',
         'Editar evaluaciones',
         'Comparar deportistas',
-        'Gestionar deportistas'
+        'Gestionar deportistas',
+        'Copias de seguridad'
     ]
 )
 a=db.athletes()
@@ -219,7 +223,20 @@ def choose_athlete(key='athlete'):
     selected=st.selectbox('Deportista',list(labels),format_func=lambda x:labels[x],key=key)
     return selected,a[a.id==selected].iloc[0]
 
-if page=='Gestionar deportistas':
+if page=='Copias de seguridad':
+    st.header('Copias de seguridad')
+    st.warning('El respaldo contiene datos personales. Guárdalo en un lugar privado. Streamlit Cloud puede perder archivos locales.')
+    st.download_button('Descargar respaldo completo', export_backup(), file_name='rendimiento-respaldo.json', mime='application/json')
+    uploaded=st.file_uploader('Restaurar respaldo en una base vacía',type=['json'])
+    confirmed=st.checkbox('Confirmo que este respaldo pertenece a mi organización.')
+    if st.button('Restaurar respaldo',disabled=not (uploaded and confirmed)):
+        try:
+            n,m=restore_backup(uploaded.getvalue())
+            st.success(f'Restaurados {n} deportistas y {m} mediciones.')
+        except Exception:
+            st.error('No se restauró el respaldo. Comprueba que sea válido y que la base esté vacía.')
+
+elif page=='Gestionar deportistas':
     st.subheader('Crear perfil')
     with st.form('new_athlete'):
         name=st.text_input('Nombre *');club=st.text_input('Club',value='Independiente');sport=st.text_input('Deporte / disciplina');objective=st.text_area('Objetivo principal')
