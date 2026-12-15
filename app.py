@@ -10,6 +10,7 @@ from core.google_sheets import listar_archivos, listar_pestanas, leer_pestana, l
 from core.ai_page import render_ai
 from core.backup import export_backup, restore_backup
 from core.access import require_access
+from core.sport_metrics import descriptive, jump_metrics, estimate_1rm
 
 st.set_page_config(page_title='Rendimiento Deportivo',page_icon='🏋️',layout='wide')
 require_access()
@@ -27,7 +28,8 @@ page = st.sidebar.radio(
         'Editar evaluaciones',
         'Comparar deportistas',
         'Gestionar deportistas',
-        'Copias de seguridad'
+        'Copias de seguridad',
+        'Análisis avanzado'
     ]
 )
 a=db.athletes()
@@ -331,6 +333,36 @@ elif page=='Panel del deportista':
             st.dataframe(valid[['date','load_kg','value','expected_velocity','Diferencia %']],hide_index=True)
     st.subheader('Interpretación');st.write(interpretation(df))
     st.download_button('📄 Descargar informe PDF',data=create_pdf(person['name'],person['club'],df),file_name=f'informe_deportista_{aid}.pdf',mime='application/pdf')
+
+elif page=='Análisis avanzado':
+    aid,person=choose_athlete()
+    df=db.measurements(aid)
+    st.header('Análisis avanzado')
+    if df.empty:
+        st.info('Registra evaluaciones primero.')
+    else:
+        st.subheader('Estadística descriptiva por carga y unidad')
+        st.dataframe(descriptive(df),hide_index=True)
+        st.caption('El CV describe dispersión de las mediciones disponibles, no necesariamente fiabilidad test-retest.')
+        st.subheader('Indicadores de salto')
+        jm=jump_metrics(df)
+        if jm.empty: st.info('No hay combinaciones válidas para EUR, ABK o RSI.')
+        else: st.dataframe(jm,hide_index=True)
+        st.caption('EUR usa medias CMJ/SJ del mismo día; RSI DJ = altura en metros / contacto en segundos. Verifica condiciones comparables.')
+        st.subheader('Estimación carga-velocidad')
+        vbt=df[(df.kind=='VBT') & (df.unit=='m/s')]
+        if not vbt.empty:
+            exercise=st.selectbox('Ejercicio',sorted(vbt.protocol.unique()))
+            vbt=vbt[vbt.protocol==exercise]
+            day=st.selectbox('Sesión',sorted(vbt.date.unique(),reverse=True))
+            target=st.number_input('Velocidad mínima individual validada (m/s)',min_value=0.0,value=0.0,step=0.01)
+            fit=estimate_1rm(vbt[vbt.date==day],target)
+            if fit:
+                st.metric('1RM estimada (kg)',f"{fit['estimate_kg']:.1f}")
+                st.write(f"R²: {fit['r2']:.3f} · cargas distintas: {fit['n']}")
+                if fit['extrapolated']: st.warning('Estimación fuera del rango de cargas medido.')
+            else: st.info('Introduce una velocidad mínima validada y al menos tres cargas distintas con pendiente negativa.')
+            st.caption('Estimación descriptiva; no usar como prescripción de carga máxima sin validación individual.')
 
 elif page=='Comparar deportistas':
     df=db.measurements()
