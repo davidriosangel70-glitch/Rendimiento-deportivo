@@ -6,7 +6,8 @@ from core import db
 from core.analysis import regression,summary,interpretation
 from core.importer import extract,save_rows
 from core.report import create_pdf
-from core.google_sheets import listar_archivos, listar_pestanas, leer_pestana
+from core.google_sheets import listar_archivos, listar_pestanas, leer_pestana, leer_celdas
+from core.ai_page import render_ai
 
 st.set_page_config(page_title='Rendimiento Deportivo',page_icon='🏋️',layout='wide')
 db.init()
@@ -40,6 +41,8 @@ if page == 'Google Sheets':
         listar_archivos.clear()
         listar_pestanas.clear()
         leer_pestana.clear()
+        leer_celdas.clear()
+        st.session_state.pop('ai_preview', None)
         st.session_state.pop("google_import", None)
         st.rerun()
 
@@ -101,6 +104,8 @@ if page == 'Google Sheets':
                         format_func=lambda x: atletas[x],
                         key="google_athlete"
                     )
+
+                    render_ai(archivo_id, pestana, aid)
 
                     st.info(
                         "Se revisarán todas las pestañas "
