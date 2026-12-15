@@ -10,6 +10,7 @@ from core.google_sheets import listar_archivos, listar_pestanas, leer_pestana, l
 from core.ai_page import render_ai
 from core.backup import export_backup, restore_backup
 from core.access import require_access
+from core.training import record_session, weekly_load
 from core.longitudinal import daily_series, external_power, paired_asymmetry
 from core.sport_metrics import descriptive, jump_metrics, estimate_1rm
 
@@ -30,7 +31,8 @@ page = st.sidebar.radio(
         'Comparar deportistas',
         'Gestionar deportistas',
         'Copias de seguridad',
-        'Análisis avanzado'
+        'Análisis avanzado',
+        'Entrenamiento y recuperación'
     ]
 )
 a=db.athletes()
@@ -334,6 +336,31 @@ elif page=='Panel del deportista':
             st.dataframe(valid[['date','load_kg','value','expected_velocity','Diferencia %']],hide_index=True)
     st.subheader('Interpretación');st.write(interpretation(df))
     st.download_button('📄 Descargar informe PDF',data=create_pdf(person['name'],person['club'],df),file_name=f'informe_deportista_{aid}.pdf',mime='application/pdf')
+
+elif page=='Entrenamiento y recuperación':
+    aid,person=choose_athlete()
+    st.header('Entrenamiento y recuperación')
+    with st.form('training_session'):
+        day=st.date_input('Fecha')
+        duration=st.number_input('Duración (min)',min_value=1,max_value=1440,value=60)
+        rpe=st.slider('Esfuerzo percibido (0-10)',0,10,5)
+        track=st.checkbox('Registrar también recuperación')
+        sleep=st.number_input('Sueño (horas)',min_value=0.0,max_value=24.0,value=8.0)
+        fatigue=st.slider('Fatiga percibida (0-10)',0,10,0)
+        if st.form_submit_button('Guardar sesión'):
+            try:
+                record_session(aid,day,duration,rpe,sleep if track else None,fatigue if track else None)
+                st.success('Sesión registrada.')
+            except ValueError as e: st.error(str(e))
+    df=db.measurements(aid)
+    weekly=weekly_load(df)
+    if not weekly.empty:
+        st.plotly_chart(px.bar(weekly,x='Semana',y='Carga registrada UA'),use_container_width=True)
+        st.dataframe(weekly,hide_index=True)
+    st.caption('Carga interna sRPE = minutos × esfuerzo percibido. Las semanas reflejan solo sesiones registradas, no ausencia de entrenamiento ni riesgo de lesión.')
+    recovery=df[df.kind=='Recuperación']
+    for protocol,g in recovery.groupby('protocol'):
+        st.plotly_chart(px.line(g.sort_values('date'),x='date',y='value',markers=True,title=protocol),use_container_width=True)
 
 elif page=='Análisis avanzado':
     aid,person=choose_athlete()
